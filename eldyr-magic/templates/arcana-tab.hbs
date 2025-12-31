@@ -1,0 +1,79 @@
+<div class="eldyr-magic">
+  <header class="eldyr-magic__header">
+    <div class="row">
+      <div>
+        <strong>Knowledge Points:</strong>
+        {{#if isEnabled}}
+          {{remaining}} remaining ({{spent}} / {{earned}} spent)
+        {{else}}
+          <em>Not enabled for this character</em>
+        {{/if}}
+      </div>
+
+      <div class="buttons">
+        {{#if isEnabled}}
+          <button type="button" data-eldyr-action="recalc">Recalc KP/level</button>
+          <button type="button" data-eldyr-action="disable">Disable</button>
+        {{else}}
+          <button type="button" data-eldyr-action="enable">Enable Eldyr Arcana</button>
+        {{/if}}
+      </div>
+    </div>
+
+    <div class="eldyr-magic__meta">
+      <div><strong>KP / level:</strong> {{kpPerLevel}}</div>
+
+      <div>
+        <strong>Caster type:</strong> <code>{{casterType}}</code>
+        {{#if isEnabled}}
+          <span class="hint">(locked)</span>
+        {{else}}
+          <label class="eldyr-magic__inline">
+            <span class="hint">Set before enabling:</span>
+            <select data-eldyr-toggle="setCasterTypeOverride" data-eldyr-current="{{casterTypeOverride}}">
+              <option value="auto">Auto</option>
+              <option value="full">Full</option>
+              <option value="other">Other</option>
+            </select>
+          </label>
+        {{/if}}
+      </div>
+
+      <div><strong>Spellcasting:</strong> <code>{{spellcastingAbility}}</code> (mod {{spellcastingMod}})</div>
+    </div>
+
+    <p class="hint">
+      Raise Arcana concepts to unlock higher-tier spells & metamagic; above 3 requires specialist knowledge.
+    </p>
+  </header>
+
+  {{#if isEnabled}}
+    <ol class="eldyr-arcana__list">
+      {{#each rows}}
+        <li class="eldyr-arcana__row">
+          <div class="name">{{label}}</div>
+
+          <div class="controls">
+            <button type="button" data-eldyr-action="minus" data-eldyr-key="{{key}}">-</button>
+            <span class="level">Lv {{level}}</span>
+            <button type="button" data-eldyr-action="plus" data-eldyr-key="{{key}}">+</button>
+          </div>
+
+          <label class="specialist">
+            <input type="checkbox" {{#if specialist}}checked{{/if}} data-eldyr-toggle="toggleSpecialist" data-eldyr-key="{{key}}" />
+            Specialist
+          </label>
+        </li>
+      {{/each}}
+    </ol>
+  {{else}}
+    <div class="eldyr-magic__disabled">
+      <p>
+        Click <strong>Enable Eldyr Arcana</strong> to initialise flags and grant Knowledge Points retroactively based on current level.
+      </p>
+      <p class="hint">
+        Tip: set your spellcasting ability on the character (dnd5e uses <code>system.attributes.spellcasting</code>) so the module can calculate points correctly.
+      </p>
+    </div>
+  {{/if}}
+</div>

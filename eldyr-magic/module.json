@@ -1,0 +1,31 @@
+{
+  "id": "eldyr-magic",
+  "title": "Eldyr Arcana & Knowledge Points",
+  "description": "Adds Eldyr Knowledge Points + Arcana concept levels to dnd5e character sheets.",
+  "version": "0.1.5",
+  "authors": [
+    {
+      "name": "CyphusFX"
+    }
+  ],
+  "compatibility": {
+    "minimum": "12",
+    "verified": "13"
+  },
+  "relationships": {
+    "systems": [
+      {
+        "id": "dnd5e",
+        "type": "system"
+      }
+    ]
+  },
+  "esmodules": [
+    "scripts/main.js",
+    "scripts/settings.js",
+    "scripts/api.js"
+  ],
+  "styles": [
+    "styles/eldyr-arcana.css"
+  ]
+}

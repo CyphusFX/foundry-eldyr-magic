@@ -1,0 +1,14 @@
+.eldyr-magic { padding: 0.5rem; }
+.eldyr-magic__header { display: flex; flex-direction: column; gap: 0.5rem; }
+.eldyr-magic__header .row { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; flex-wrap: wrap; }
+.eldyr-magic__meta { display: flex; gap: 1rem; flex-wrap: wrap; opacity: 0.85; }
+.eldyr-magic__meta code { font-size: 0.9em; }
+
+.eldyr-arcana__list { margin: 0.75rem 0 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 0.35rem; }
+.eldyr-arcana__row { display: grid; grid-template-columns: 1fr auto auto; gap: 0.75rem; align-items: center; padding: 0.35rem 0.5rem; border: 1px solid rgba(0,0,0,0.15); border-radius: 6px; }
+.eldyr-arcana__row .controls { display: flex; align-items: center; gap: 0.35rem; }
+.eldyr-arcana__row .level { min-width: 3.5rem; text-align: center; }
+.eldyr-arcana__row button { min-width: 1.75rem; }
+.eldyr-arcana__row .specialist { display: flex; align-items: center; gap: 0.35rem; }
+
+.eldyr-magic__disabled { opacity: 0.85; padding: 0.5rem 0; }
