@@ -84,8 +84,22 @@ async function injectArcanaTab(app, html) {
     const $html = html?.find ? html : (html ? globalThis.$(html) : null);
     if (!$html?.length) return;
 
-    // Identify an actor-sheet-like app.
-    const actor = app?.actor || app?.document || app?.object;
+    // Identify an actor-sheet-like app (avoid injecting into item sheets).
+    // In many sheets, app.document is the underlying Document.
+    const doc = app?.document ?? app?.object;
+    let actor = null;
+
+    // Primary: Actor sheets expose an Actor as the document/object.
+    if (doc?.documentName === "Actor") actor = doc;
+
+    // Fallback: legacy ActorSheet apps expose app.actor, but item sheets also do—so only accept
+    // it when the application looks like an Actor sheet.
+    const appName = String(app?.constructor?.name ?? "").toLowerCase();
+    if (!actor && appName.includes("actorsheet") && app?.actor?.documentName === "Actor") {
+      actor = app.actor;
+    }
+
+    // If we still don't have an Actor document, bail (prevents tabs appearing on item sheets).
     if (!actor || actor.type !== "character") return;
 
     if (game.system?.id !== "dnd5e") return;
@@ -108,12 +122,30 @@ async function injectArcanaTab(app, html) {
     // Add tab button if missing.
     if (!$tabsNav.find(`[data-tab='eldyr-magic']`).length) {
       $tabsNav.append(
-        `<a class="item" data-group="${group}" data-tab="eldyr-magic"><i class="fas fa-hat-wizard"></i> Arcana</a>`
+        `<a class="item eldyr-magic-tab" data-group="${group}" data-tab="eldyr-magic" title="Arcana"><i class="fas fa-hat-wizard"></i><span class="eldyr-magic-tab__label">Arcana</span></a>`
       );
     } else {
       // Ensure our tab has the right group (some sheets require it)
       $tabsNav.find(`[data-tab='eldyr-magic']`).attr("data-group", group);
     }
+
+    // Make sure our tab carries a predictable class, and hide the label on mini/side tab bars.
+    const $ourTab = $tabsNav.find(`[data-tab='eldyr-magic']`);
+    $ourTab.addClass("eldyr-magic-tab");
+    const navEl = $tabsNav.get(0);
+    const navClass = String(navEl?.className ?? "").toLowerCase();
+    const parentClass = String($tabsNav.closest("[class]").map((i, e) => e.className).get().join(" ")).toLowerCase();
+    const isVertical = String($tabsNav.attr("aria-orientation") ?? "").toLowerCase() === "vertical";
+    const isMiniNav =
+      isVertical ||
+      navClass.includes("mini") ||
+      navClass.includes("side") ||
+      navClass.includes("vertical") ||
+      parentClass.includes("mini") ||
+      parentClass.includes("sidebar") ||
+      parentClass.includes("side");
+    if (isMiniNav) $ourTab.addClass("eldyr-magic--icononly");
+
 
     // Render panel content.
     const arcanaList = game.settings.get(MODULE_ID, "arcanaList") || {};

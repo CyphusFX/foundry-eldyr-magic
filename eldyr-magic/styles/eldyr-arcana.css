@@ -12,3 +12,15 @@
 .eldyr-arcana__row .specialist { display: flex; align-items: center; gap: 0.35rem; }
 
 .eldyr-magic__disabled { opacity: 0.85; padding: 0.5rem 0; }
+
+
+/* Tab label: show on normal tabs, hide on mini/side/vertical tabs so the icon remains visible. */
+a.eldyr-magic-tab { display: inline-flex; align-items: center; gap: 0.25rem; }
+a.eldyr-magic-tab .eldyr-magic-tab__label { white-space: nowrap; }
+a.eldyr-magic-tab.eldyr-magic--icononly .eldyr-magic-tab__label { display: none; }
+
+/* Heuristic selectors for common "mini tab" implementations */
+nav[aria-orientation="vertical"] a.eldyr-magic-tab .eldyr-magic-tab__label { display: none; }
+nav[class*="mini"] a.eldyr-magic-tab .eldyr-magic-tab__label { display: none; }
+[class*="mini"] nav.tabs a.eldyr-magic-tab .eldyr-magic-tab__label { display: none; }
+[class*="sidebar"] nav.tabs a.eldyr-magic-tab .eldyr-magic-tab__label { display: none; }
