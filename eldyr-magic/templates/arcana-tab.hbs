@@ -51,7 +51,10 @@
     <ol class="eldyr-arcana__list">
       {{#each rows}}
         <li class="eldyr-arcana__row">
-          <div class="name">{{label}}</div>
+          <div class="name">
+            <i class="eldyr-arcana__icon {{icon}}" aria-hidden="true"></i>
+            <span>{{label}}</span>
+          </div>
 
           <div class="controls">
             <button type="button" data-eldyr-action="minus" data-eldyr-key="{{key}}">-</button>
@@ -66,6 +69,62 @@
         </li>
       {{/each}}
     </ol>
+
+    <section class="eldyr-ad-hoc">
+      <h3>Ad hoc points</h3>
+
+      <div class="eldyr-ad-hoc__form" data-eldyr-ad-hoc-entry>
+        <label>
+          <span>Reason granted</span>
+          <input type="text" maxlength="500" data-eldyr-ad-hoc-description />
+        </label>
+
+        <label>
+          <span>Number of points</span>
+          <input type="number" min="1" step="1" data-eldyr-ad-hoc-points />
+        </label>
+
+        <button type="button" data-eldyr-action="addAdHocPoints">
+          <i class="fas fa-plus" aria-hidden="true"></i>
+          Add
+        </button>
+      </div>
+
+      <table class="eldyr-ad-hoc__table">
+        <thead>
+          <tr>
+            <th scope="col">No. of points granted</th>
+            <th scope="col">Description</th>
+            <th scope="col"><span class="eldyr-magic__sr-only">Actions</span></th>
+          </tr>
+        </thead>
+        <tbody>
+          {{#each adHocPoints}}
+            <tr>
+              <td>{{points}}</td>
+              <td>{{description}}</td>
+              <td class="eldyr-ad-hoc__actions">
+                <button
+                  type="button"
+                  data-eldyr-action="removeAdHocPoints"
+                  data-eldyr-key="{{id}}"
+                  title="Delete this ad hoc grant (requires enough unassigned points)"
+                  aria-label="Delete {{description}}"
+                >&times;</button>
+              </td>
+            </tr>
+          {{else}}
+            <tr>
+              <td colspan="3" class="eldyr-ad-hoc__empty">No ad hoc points granted.</td>
+            </tr>
+          {{/each}}
+        </tbody>
+      </table>
+
+      <p class="hint eldyr-ad-hoc__hint">
+        A grant can only be removed when at least that many Knowledge Points are currently unassigned.
+      </p>
+    </section>
   {{else}}
     <div class="eldyr-magic__disabled">
       <p>

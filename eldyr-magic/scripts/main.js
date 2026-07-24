@@ -26,7 +26,10 @@ Hooks.once("ready", () => {
     disableForActor,
     recalcForActor,
     resolveCasterType,
-    computeKpPerLevel
+    computeKpPerLevel,
+    getArcanaIcon,
+    addAdHocPoints,
+    removeAdHocPoints
   };
 });
 
@@ -130,20 +133,37 @@ async function injectArcanaTab(app, html) {
     }
 
     // Make sure our tab carries a predictable class, and hide the label on mini/side tab bars.
+    // Some sheets don't use helpful class names for the small vertical tab strip, so we also
+    // detect "mini" mode by geometry (narrow nav / narrow tab).
     const $ourTab = $tabsNav.find(`[data-tab='eldyr-magic']`);
     $ourTab.addClass("eldyr-magic-tab");
+
     const navEl = $tabsNav.get(0);
+    const tabEl = $ourTab.get(0);
     const navClass = String(navEl?.className ?? "").toLowerCase();
     const parentClass = String($tabsNav.closest("[class]").map((i, e) => e.className).get().join(" ")).toLowerCase();
     const isVertical = String($tabsNav.attr("aria-orientation") ?? "").toLowerCase() === "vertical";
+
+    // Heuristics
+    const navWidth = navEl?.getBoundingClientRect?.().width ?? 999;
+    const tabWidth = tabEl?.getBoundingClientRect?.().width ?? 999;
+    const flexDir = navEl ? getComputedStyle(navEl).flexDirection : "row";
+    const isVerticalFlex = String(flexDir).toLowerCase() === "column";
+    const isNarrow = navWidth > 0 && navWidth <= 140;
+    const isNarrowTab = tabWidth > 0 && tabWidth <= 140;
+
     const isMiniNav =
       isVertical ||
+      isVerticalFlex ||
+      isNarrow ||
+      isNarrowTab ||
       navClass.includes("mini") ||
       navClass.includes("side") ||
       navClass.includes("vertical") ||
       parentClass.includes("mini") ||
       parentClass.includes("sidebar") ||
       parentClass.includes("side");
+
     if (isMiniNav) $ourTab.addClass("eldyr-magic--icononly");
 
 
@@ -171,7 +191,17 @@ async function injectArcanaTab(app, html) {
         ev.preventDefault();
         const action = ev.currentTarget.dataset.eldyrAction;
         const key = ev.currentTarget.dataset.eldyrKey;
-        await handleArcanaAction(actor, action, key);
+        let value;
+
+        if (action === "addAdHocPoints") {
+          const $entry = globalThis.$(ev.currentTarget).closest("[data-eldyr-ad-hoc-entry]");
+          value = {
+            description: $entry.find("[data-eldyr-ad-hoc-description]").val(),
+            points: $entry.find("[data-eldyr-ad-hoc-points]").val()
+          };
+        }
+
+        await handleArcanaAction(actor, action, key, value);
         // Re-rendering the full sheet can reset the active tab back to the first tab.
         // Preserve that the user was interacting with our Arcana tab.
         app._eldyrRestoreTab = "eldyr-magic";
@@ -314,10 +344,76 @@ function initConceptMap(arcanaList) {
   return Object.fromEntries(Object.keys(arcanaList).map((k) => [k, 0]));
 }
 
+const ARCANA_ICONS = Object.freeze({
+  acid: "fas fa-vial",
+  cold: "fas fa-snowflake",
+  earth: "fas fa-mountain",
+  fire: "fas fa-fire",
+  force: "fas fa-hand-fist",
+  lightning: "fas fa-bolt",
+  necrotic: "fas fa-skull",
+  poison: "fas fa-biohazard",
+  psychic: "fas fa-brain",
+  radiant: "fas fa-sun",
+  thunder: "fas fa-cloud-bolt",
+  spatial: "fas fa-compass",
+  conjuration: "fas fa-hat-wizard",
+  life: "fas fa-heart-pulse",
+  mana: "fas fa-wand-magic-sparkles",
+  weapon: "fas fa-khanda",
+  illusion: "fas fa-masks-theater",
+  evocation: "fas fa-explosion",
+  abjuration: "fas fa-shield-halved",
+  divination: "fas fa-eye",
+  enchantment: "fas fa-gem",
+  transmutation: "fas fa-atom",
+  blood: "fas fa-droplet",
+  necromancy: "fas fa-book-skull",
+  dunamancy: "fas fa-hourglass-half",
+  cryptomancy: "fas fa-key"
+});
+
+function getArcanaIcon(key) {
+  return ARCANA_ICONS[key] ?? "fas fa-circle-question";
+}
+
+function normalizeAdHocPoints(value) {
+  if (!Array.isArray(value)) return [];
+
+  return value
+    .map((entry, index) => {
+      const points = Number(entry?.points);
+      const description = String(entry?.description ?? "").trim();
+
+      if (!Number.isSafeInteger(points) || points <= 0 || !description) return null;
+
+      const storedId = String(entry?.id ?? "").trim();
+      return {
+        id: storedId || `legacy-${index}`,
+        points,
+        description
+      };
+    })
+    .filter(Boolean);
+}
+
+function getAdHocPoints(actor) {
+  return normalizeAdHocPoints(actor.getFlag(MODULE_ID, "adHocPoints"));
+}
+
+function sumAdHocPoints(entries) {
+  return entries.reduce((total, entry) => total + entry.points, 0);
+}
+
+function createAdHocPointId() {
+  return foundry.utils.randomID();
+}
+
 function buildArcanaViewModel(actor, arcanaList) {
   const enabled = !!actor.getFlag(MODULE_ID, "enabled");
   const concepts = actor.getFlag(MODULE_ID, "concepts") ?? {};
   const specialistUnlocked = actor.getFlag(MODULE_ID, "specialistUnlocked") ?? {};
+  const adHocPoints = getAdHocPoints(actor);
 
   const earned = Number(actor.getFlag(MODULE_ID, "kpEarned") ?? 0);
   const spent = Number(actor.getFlag(MODULE_ID, "kpSpent") ?? 0);
@@ -337,9 +433,11 @@ function buildArcanaViewModel(actor, arcanaList) {
     casterTypeOverride: actor.getFlag(MODULE_ID, "casterTypeOverride") ?? "auto",
     spellcastingAbility: ability || null,
     spellcastingMod: mod,
+    adHocPoints,
     rows: Object.entries(arcanaList).map(([key, label]) => ({
       key,
       label,
+      icon: getArcanaIcon(key),
       level: Number(concepts[key] ?? 0),
       specialist: !!specialistUnlocked[key]
     }))
@@ -355,6 +453,9 @@ async function handleArcanaAction(actor, action, key, value) {
   if (!actor.getFlag(MODULE_ID, "enabled")) {
     return ui.notifications.warn("Enable Eldyr Arcana on this character first.");
   }
+
+  if (action === "addAdHocPoints") return addAdHocPoints(actor, value);
+  if (action === "removeAdHocPoints") return removeAdHocPoints(actor, key);
 
   const arcanaList = game.settings.get(MODULE_ID, "arcanaList") || {};
   if (key && !arcanaList[key]) return;
@@ -401,9 +502,81 @@ async function handleArcanaAction(actor, action, key, value) {
   });
 }
 
+async function addAdHocPoints(actor, input) {
+  if (!actor.getFlag(MODULE_ID, "enabled")) {
+    return ui.notifications.warn("Enable Eldyr Arcana on this character first.");
+  }
+
+  const description = String(input?.description ?? "").trim();
+  const points = Number(input?.points);
+
+  if (!description) {
+    return ui.notifications.warn("Enter a reason for the ad hoc Knowledge Points.");
+  }
+  if (description.length > 500) {
+    return ui.notifications.warn("The reason for ad hoc Knowledge Points cannot exceed 500 characters.");
+  }
+  if (!Number.isSafeInteger(points) || points <= 0) {
+    return ui.notifications.warn("Ad hoc Knowledge Points must be a positive whole number.");
+  }
+
+  const currentEarned = Number(actor.getFlag(MODULE_ID, "kpEarned") ?? 0);
+  const earned = Number.isFinite(currentEarned) ? Math.max(0, currentEarned) : 0;
+  if (!Number.isSafeInteger(earned + points)) {
+    return ui.notifications.warn("That grant would make the Knowledge Point total too large.");
+  }
+
+  const entries = getAdHocPoints(actor);
+  entries.push({
+    id: createAdHocPointId(),
+    points,
+    description
+  });
+
+  await actor.update({
+    [`flags.${MODULE_ID}.adHocPoints`]: entries,
+    [`flags.${MODULE_ID}.kpEarned`]: earned + points
+  });
+
+  ui.notifications.info(`Granted ${points} ad hoc Knowledge Point${points === 1 ? "" : "s"}.`);
+}
+
+async function removeAdHocPoints(actor, id) {
+  if (!actor.getFlag(MODULE_ID, "enabled")) {
+    return ui.notifications.warn("Enable Eldyr Arcana on this character first.");
+  }
+
+  const entries = getAdHocPoints(actor);
+  const index = entries.findIndex((entry) => entry.id === id);
+  if (index < 0) return;
+
+  const removed = entries[index];
+  const currentEarned = Number(actor.getFlag(MODULE_ID, "kpEarned") ?? 0);
+  const currentSpent = Number(actor.getFlag(MODULE_ID, "kpSpent") ?? 0);
+  const earned = Number.isFinite(currentEarned) ? Math.max(0, currentEarned) : 0;
+  const spent = Number.isFinite(currentSpent) ? Math.max(0, currentSpent) : 0;
+  const remaining = Math.max(0, earned - spent);
+
+  if (remaining < removed.points) {
+    const shortfall = removed.points - remaining;
+    ui.notifications.warn(
+      `This grant cannot be removed because ${shortfall} Knowledge Point${shortfall === 1 ? " is" : "s are"} currently assigned. Unassign at least ${shortfall} point${shortfall === 1 ? "" : "s"} first.`
+    );
+    return;
+  }
+
+  entries.splice(index, 1);
+  await actor.update({
+    [`flags.${MODULE_ID}.adHocPoints`]: entries,
+    [`flags.${MODULE_ID}.kpEarned`]: Math.max(0, earned - removed.points)
+  });
+  ui.notifications.info(`Removed ${removed.points} unassigned ad hoc Knowledge Point${removed.points === 1 ? "" : "s"}.`);
+}
+
 async function enableForActor(actor) {
   const arcanaList = game.settings.get(MODULE_ID, "arcanaList") || {};
-  const level = Number(actor.system?.details?.level ?? 1);
+  const currentLevel = Number(actor.system?.details?.level ?? 1);
+  const level = Number.isFinite(currentLevel) ? Math.max(0, currentLevel) : 0;
 
   const perLevelMode = game.settings.get(MODULE_ID, "perLevelMode");
   const casterType = resolveCasterType(actor);
@@ -413,7 +586,8 @@ async function enableForActor(actor) {
 
   // Grant retroactively: current level * per-level award.
   // (This makes it usable on existing characters instantly.)
-  const kpEarned = Math.max(0, level) * kpPerLevel;
+  const adHocPoints = getAdHocPoints(actor);
+  const kpEarned = Math.max(0, level * kpPerLevel) + sumAdHocPoints(adHocPoints);
 
   // If the actor already has Eldyr data (e.g. they previously disabled it),
   // preserve their spent KP + concept progress instead of resetting.
@@ -428,6 +602,7 @@ async function enableForActor(actor) {
     [`flags.${MODULE_ID}.kpPerLevel`]: perLevelMode === "fixed" ? kpPerLevel : null,
     [`flags.${MODULE_ID}.kpEarned`]: kpEarned,
     [`flags.${MODULE_ID}.kpSpent`]: Number.isFinite(existingSpent) ? existingSpent : 0,
+    [`flags.${MODULE_ID}.adHocPoints`]: adHocPoints,
     [`flags.${MODULE_ID}.concepts`]: (existingConcepts && typeof existingConcepts === "object") ? existingConcepts : initConceptMap(arcanaList),
     [`flags.${MODULE_ID}.specialistUnlocked`]: (existingSpecialist && typeof existingSpecialist === "object") ? existingSpecialist : {}
   };
@@ -478,8 +653,9 @@ async function recalcForActor(actor) {
   const casterType = resolveCasterType(actor);
   const kpPerLevel = computeKpPerLevel(mod, casterType);
 
-  const level = Number(actor.system?.details?.level ?? 0);
-  const kpEarned = Math.max(0, level) * kpPerLevel;
+  const currentLevel = Number(actor.system?.details?.level ?? 0);
+  const level = Number.isFinite(currentLevel) ? Math.max(0, currentLevel) : 0;
+  const kpEarned = Math.max(0, level * kpPerLevel) + sumAdHocPoints(getAdHocPoints(actor));
 
   // Single update to avoid race conditions with multiple setFlag calls.
   const update = {

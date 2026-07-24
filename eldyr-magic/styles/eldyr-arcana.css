@@ -6,6 +6,8 @@
 
 .eldyr-arcana__list { margin: 0.75rem 0 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 0.35rem; }
 .eldyr-arcana__row { display: grid; grid-template-columns: 1fr auto auto; gap: 0.75rem; align-items: center; padding: 0.35rem 0.5rem; border: 1px solid rgba(0,0,0,0.15); border-radius: 6px; }
+.eldyr-arcana__row .name { display: flex; align-items: center; gap: 0.5rem; min-width: 0; }
+.eldyr-arcana__icon { width: 1.5rem; flex: 0 0 1.5rem; text-align: center; font-size: 1rem; opacity: 0.85; }
 .eldyr-arcana__row .controls { display: flex; align-items: center; gap: 0.35rem; }
 .eldyr-arcana__row .level { min-width: 3.5rem; text-align: center; }
 .eldyr-arcana__row button { min-width: 1.75rem; }
@@ -13,11 +15,55 @@
 
 .eldyr-magic__disabled { opacity: 0.85; padding: 0.5rem 0; }
 
+.eldyr-ad-hoc { margin-top: 1rem; }
+.eldyr-ad-hoc h3 { margin: 0 0 0.5rem; }
+.eldyr-ad-hoc__form {
+  display: grid;
+  grid-template-columns: minmax(12rem, 1fr) minmax(7rem, 10rem) auto;
+  gap: 0.5rem;
+  align-items: end;
+  margin-bottom: 0.75rem;
+}
+.eldyr-ad-hoc__form label { display: flex; flex-direction: column; gap: 0.2rem; }
+.eldyr-ad-hoc__form button { white-space: nowrap; }
+.eldyr-ad-hoc__table { width: 100%; }
+.eldyr-ad-hoc__table th:first-child,
+.eldyr-ad-hoc__table td:first-child { width: 11rem; text-align: center; }
+.eldyr-ad-hoc__table th:last-child,
+.eldyr-ad-hoc__table td:last-child { width: 2.5rem; text-align: center; }
+.eldyr-ad-hoc__actions button {
+  min-width: 1.75rem;
+  padding: 0;
+  font-size: 1.25rem;
+  line-height: 1.25;
+}
+.eldyr-ad-hoc__empty { text-align: center; opacity: 0.7; font-style: italic; }
+.eldyr-ad-hoc__hint { margin: 0.5rem 0 0; }
+.eldyr-magic__sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
 
-/* Tab label: show on normal tabs, hide on mini/side/vertical tabs so the icon remains visible. */
-a.eldyr-magic-tab { display: inline-flex; align-items: center; gap: 0.25rem; }
+@media (max-width: 640px) {
+  .eldyr-ad-hoc__form { grid-template-columns: 1fr; }
+}
+
+
+/* Tab label: show on normal tabs, hide on mini/side/vertical tabs so the icon remains visible.
+   IMPORTANT: do NOT override the tab button's display/layout; let the host sheet skin control it. */
 a.eldyr-magic-tab .eldyr-magic-tab__label { white-space: nowrap; }
 a.eldyr-magic-tab.eldyr-magic--icononly .eldyr-magic-tab__label { display: none; }
+
+/* When icon-only, keep the icon centered/visible on common vertical tab strips. */
+a.eldyr-magic-tab.eldyr-magic--icononly { justify-content: center; }
+a.eldyr-magic-tab.eldyr-magic--icononly i { margin: 0; }
 
 /* Heuristic selectors for common "mini tab" implementations */
 nav[aria-orientation="vertical"] a.eldyr-magic-tab .eldyr-magic-tab__label { display: none; }
