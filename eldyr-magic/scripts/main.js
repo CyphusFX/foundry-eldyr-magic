@@ -81,11 +81,21 @@ Hooks.on("renderActorSheet", injectArcanaTab);
 Hooks.on("renderActorSheetV2", injectArcanaTab);
 Hooks.on("renderApplicationV2", injectArcanaTab);
 
+// V2 actor sheets can emit both renderActorSheetV2 and renderApplicationV2 for the
+// same render. Prevent those hooks from racing while the template is being rendered.
+const activeArcanaApps = new WeakSet();
+
 async function injectArcanaTab(app, html) {
+  let injectionApp = null;
+
   try {
     // In V2 hooks, html may be an HTMLElement rather than a jQuery object.
     const $html = html?.find ? html : (html ? globalThis.$(html) : null);
     if (!$html?.length) return;
+
+    if (!app || activeArcanaApps.has(app)) return;
+    injectionApp = app;
+    activeArcanaApps.add(injectionApp);
 
     // Identify an actor-sheet-like app (avoid injecting into item sheets).
     // In many sheets, app.document is the underlying Document.
@@ -116,8 +126,22 @@ async function injectArcanaTab(app, html) {
     const group = $tabsNav.attr("data-group") || "primary";
 
     // Find the container which holds tab panels for this group.
-    // Prefer: parent of first tab in this group.
-    const $existingTab = $html.find(`.tab[data-group='${group}']`).first();
+    // Prefer a matching data-group, then match a panel to one of the host nav's tab IDs.
+    let $existingTab = $html.find(`.tab[data-group='${group}']`).first();
+    if (!$existingTab.length) {
+      const hostTabIds = new Set(
+        $tabsNav
+          .find("[data-tab]")
+          .map((_, el) => el.dataset.tab)
+          .get()
+          .filter((tabId) => tabId && tabId !== "eldyr-magic")
+      );
+      $existingTab = $html
+        .find(".tab[data-tab]")
+        .filter((_, el) => hostTabIds.has(el.dataset.tab))
+        .first();
+    }
+
     const $tabContainer = $existingTab.length
       ? $existingTab.parent()
       : ($html.find(".sheet-body").first().length ? $html.find(".sheet-body").first() : $html);
@@ -174,11 +198,12 @@ async function injectArcanaTab(app, html) {
 
     // Add panel if missing, otherwise update.
     const panelSelector = `.tab[data-tab='eldyr-magic'][data-group='${group}'], .tab[data-tab='eldyr-magic']:not([data-group])`;
-    const $panel = $tabContainer.find(panelSelector).first();
+    let $panel = $tabContainer.find(panelSelector).first();
     if (!$panel.length) {
       $tabContainer.append(
         `<section class="tab" data-group="${group}" data-tab="eldyr-magic">${contentHtml}</section>`
       );
+      $panel = $tabContainer.find(panelSelector).first();
     } else {
       $panel.html(contentHtml).attr("data-group", group);
     }
@@ -201,11 +226,10 @@ async function injectArcanaTab(app, html) {
           };
         }
 
+        // Actor updates automatically re-render their open sheets. Capture the active
+        // tab before updating so the render hook can restore it without a second render.
+        app._eldyrRestoreTab = captureArcanaTabState($html, $tabContainer, $panel, group);
         await handleArcanaAction(actor, action, key, value);
-        // Re-rendering the full sheet can reset the active tab back to the first tab.
-        // Preserve that the user was interacting with our Arcana tab.
-        app._eldyrRestoreTab = "eldyr-magic";
-        app.render(true);
       });
 
     $html
@@ -215,9 +239,8 @@ async function injectArcanaTab(app, html) {
         const action = ev.currentTarget.dataset.eldyrToggle;
         const key = ev.currentTarget.dataset.eldyrKey;
         const value = ev.currentTarget.value;
+        app._eldyrRestoreTab = captureArcanaTabState($html, $tabContainer, $panel, group);
         await handleArcanaAction(actor, action, key, value);
-        app._eldyrRestoreTab = "eldyr-magic";
-        app.render(true);
       });
 
     // Set the caster override select to the current value (avoid relying on template helpers).
@@ -239,48 +262,152 @@ async function injectArcanaTab(app, html) {
       .on("click.eldyrMagicTab", `[data-tab='eldyr-magic']`, (ev) => {
         ev.preventDefault();
         ev.stopImmediatePropagation();
-        const $item = globalThis.$(ev.currentTarget);
-        const g = $item.attr("data-group") || group;
+        activateArcanaTab(app, $tabsNav, $tabContainer, group, "eldyr-magic", ev);
+      });
 
-        // Deactivate other nav items in this group
-        $tabsNav.find(`.item[data-group='${g}']`).removeClass("active");
-        $item.addClass("active");
-
-        // Hide other panels + show ours
-        $tabContainer.find(`.tab[data-group='${g}']`).removeClass("active");
-        $tabContainer.find(`.tab[data-group='${g}'][data-tab='eldyr-magic']`).addClass("active");
+    // If the user intentionally switches to another host tab, do not later restore
+    // a stale one-shot Eldyr state left by an action which did not update the actor.
+    $tabsNav
+      .off("click.eldyrMagicCancelRestore")
+      .on("click.eldyrMagicCancelRestore", "[data-tab]", (ev) => {
+        if (ev.currentTarget.dataset.tab !== "eldyr-magic") delete app._eldyrRestoreTab;
       });
 
     // If we re-rendered due to an Arcana button click, restore the active tab.
-    // We try the system's Tabs controller first; if unavailable, we toggle classes manually.
     if (app._eldyrRestoreTab) {
-      const tabId = app._eldyrRestoreTab;
+      const restoreState = typeof app._eldyrRestoreTab === "string"
+        ? { tabId: app._eldyrRestoreTab, group }
+        : app._eldyrRestoreTab;
       delete app._eldyrRestoreTab;
 
-      // Try Foundry's Tabs controllers (works on many sheets)
-      try {
-        const tabs = app._tabs;
-        if (tabs) {
-          // Tabs can be an array or an object keyed by group.
-          if (Array.isArray(tabs)) {
-            for (const t of tabs) t?.activate?.(tabId);
-          } else {
-            tabs[group]?.activate?.(tabId);
-          }
-        }
-      } catch (_) {
-        // ignore
-      }
-
-      // Manual fallback
-      $tabsNav.find(`.item[data-group='${group}']`).removeClass("active");
-      $tabsNav.find(`.item[data-group='${group}'][data-tab='${tabId}']`).addClass("active");
-      $tabContainer.find(`.tab[data-group='${group}']`).removeClass("active");
-      $tabContainer.find(`.tab[data-group='${group}'][data-tab='${tabId}']`).addClass("active");
+      activateArcanaTab(
+        app,
+        $tabsNav,
+        $tabContainer,
+        restoreState.group || group,
+        restoreState.tabId || "eldyr-magic"
+      );
+      restoreArcanaScroll(restoreState, $html, $tabContainer, $panel);
     }
   } catch (e) {
     console.error(`${MODULE_ID} | injectArcanaTab failed`, e);
+  } finally {
+    if (injectionApp) activeArcanaApps.delete(injectionApp);
   }
+}
+
+function getArcanaTabElements($tabsNav, $tabContainer, group) {
+  const navItems = $tabsNav
+    .find("[data-tab]")
+    .toArray()
+    .filter((el) => !el.dataset.group || el.dataset.group === group);
+
+  let panels = $tabContainer
+    .children(".tab[data-tab]")
+    .toArray()
+    .filter((el) => !el.dataset.group || el.dataset.group === group);
+
+  // Defensive fallback for sheet skins which wrap their panels one level deeper.
+  if (!panels.length) {
+    panels = $tabContainer
+      .find(".tab[data-tab]")
+      .toArray()
+      .filter((el) => !el.dataset.group || el.dataset.group === group);
+  }
+
+  return { navItems, panels };
+}
+
+/**
+ * Toggle a complete tab group by tab ID. This deliberately accepts items which
+ * omit data-group because several dnd5e sheets only declare the group on <nav>.
+ */
+export function setActiveTabState(navItems, panels, tabId) {
+  for (const item of navItems) {
+    const isActive = item.dataset.tab === tabId;
+    item.classList.toggle("active", isActive);
+    item.setAttribute?.("aria-selected", String(isActive));
+  }
+
+  for (const panel of panels) {
+    const isActive = panel.dataset.tab === tabId;
+    panel.classList.toggle("active", isActive);
+  }
+}
+
+function findTabsController(app, navElement, group) {
+  const tabs = app?._tabs;
+  if (!tabs) return null;
+
+  if (!Array.isArray(tabs) && tabs[group]?.activate) return tabs[group];
+
+  const controllers = Array.isArray(tabs) ? tabs : Object.values(tabs);
+  return controllers.find((controller) =>
+    controller?._nav === navElement ||
+    controller?.group === group
+  ) ?? null;
+}
+
+function activateArcanaTab(app, $tabsNav, $tabContainer, group, tabId, event = null) {
+  const navElement = $tabsNav.get(0);
+
+  try {
+    if (typeof app?.changeTab === "function") {
+      app.changeTab(tabId, group, {
+        event: event?.originalEvent ?? event ?? undefined,
+        force: true,
+        navElement,
+        updatePosition: false
+      });
+    } else if (typeof app?.activateTab === "function") {
+      app.activateTab(tabId, { group, triggerCallback: false });
+    } else {
+      findTabsController(app, navElement, group)?.activate?.(tabId, false);
+    }
+  } catch (_) {
+    // The injected tab may not be registered in a host controller; the DOM fallback below is authoritative.
+  }
+
+  const { navItems, panels } = getArcanaTabElements($tabsNav, $tabContainer, group);
+  setActiveTabState(navItems, panels, tabId);
+}
+
+function getWindowContent($html) {
+  if ($html.is?.(".window-content")) return $html;
+
+  const $ancestor = $html.closest?.(".window-content").first();
+  if ($ancestor?.length) return $ancestor;
+
+  const $descendant = $html.find?.(".window-content").first();
+  return $descendant?.length ? $descendant : null;
+}
+
+function captureArcanaTabState($html, $tabContainer, $panel, group) {
+  const $windowContent = getWindowContent($html);
+  return {
+    tabId: "eldyr-magic",
+    group,
+    scroll: {
+      html: Number($html.scrollTop?.() ?? 0),
+      windowContent: Number($windowContent?.scrollTop?.() ?? 0),
+      tabContainer: Number($tabContainer.scrollTop?.() ?? 0),
+      panel: Number($panel.scrollTop?.() ?? 0)
+    }
+  };
+}
+
+function restoreArcanaScroll(state, $html, $tabContainer, $panel) {
+  if (!state?.scroll) return;
+
+  const applyScroll = () => {
+    $html.scrollTop?.(state.scroll.html ?? 0);
+    getWindowContent($html)?.scrollTop?.(state.scroll.windowContent ?? 0);
+    $tabContainer.scrollTop?.(state.scroll.tabContainer ?? 0);
+    $panel.scrollTop?.(state.scroll.panel ?? 0);
+  };
+
+  applyScroll();
+  globalThis.requestAnimationFrame?.(applyScroll);
 }
 
 // -----------------------------
